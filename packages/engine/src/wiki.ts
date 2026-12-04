@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isSensitivePath, redactText, sha256, type Store } from "@dena/core";
 import { listCodeFiles } from "./code.ts";
-import { loadEpisodes } from "./episodes.ts";
+import { loadEpisodes, type Episode } from "./episodes.ts";
 import { ensureMemory, latestExplanations, loadMemory, type LatestExplanation, type MemoryEntity } from "./memory.ts";
 import { addTokens, type Provider, type TokenUsage } from "./provider.ts";
 import { estimateTokens, type TokenEstimate } from "./tokens.ts";
@@ -138,6 +138,13 @@ export function buildBrief(store: Store, projectId: string, key: SectionKey): Br
   if (key === "overview") {
     title = `${project.name}: overview`;
     if (eps.length) ctx.push(`Activity from ${eps[0]!.startedAt.slice(0, 10)} to ${eps[eps.length - 1]!.endedAt.slice(0, 10)}`);
+    // Recorded activity is a source in its own right, so the overview can be written before any step is explained.
+    if (eps.length) {
+      const sum = (k: keyof Episode["stats"]) => eps.reduce((n, e) => n + e.stats[k], 0);
+      const first = (store.db.prepare("SELECT event_id FROM work_unit_event WHERE project_id = ? ORDER BY event_id LIMIT 6").all(projectId) as { event_id: number }[]).map((r) => r.event_id);
+      add({ type: "fact", grade: "observed", unitId: null, eventIds: first,
+        text: `Recorded activity: ${eps.length} ${eps.length === 1 ? "step" : "steps"}, ${sum("prompts")} prompts, ${sum("fileChanges")} file changes, ${sum("commits")} commits, ${sum("tests")} test runs` });
+    }
     ctx.push(`Test runs: ${tests.length}; problems found and fixed: ${of("problem").filter((m) => (m.data as any).status === "fixed").length}`);
     for (const c of comps.slice(0, 6)) componentFact(c);
     commitsOf(() => true, 25, "Commits");

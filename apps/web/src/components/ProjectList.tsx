@@ -3,6 +3,8 @@ import { api, type Project } from "../api";
 
 type P = Project & { folder?: string | null };
 
+/** Archiving is just a folder with this name, so it also works for projects archived by hand before. */
+const ARCHIVE = "Archive";
 const COLLAPSED = "dena.collapsedFolders";
 const readCollapsed = (): string[] => {
   try {
@@ -14,7 +16,7 @@ const readCollapsed = (): string[] => {
 
 /**
  * The sidebar's projects: ungrouped ones first, then folders you name, which fold away. Each
- * project has a menu to move it to a folder or remove it from Dena (its files stay on disk).
+ * project has a menu to archive it, move it to a folder or remove it from Dena (its files stay on disk).
  */
 export function ProjectList({ projects, currentId, onSelect, onChanged }: {
   projects: P[]; currentId: string | null; onSelect: (id: string) => void; onChanged: (removedId?: string) => void;
@@ -23,7 +25,9 @@ export function ProjectList({ projects, currentId, onSelect, onChanged }: {
   const [menu, setMenu] = useState<string | null>(null);
   const [moving, setMoving] = useState<P | null>(null);
   const [removing, setRemoving] = useState<P | null>(null);
-  const folders = useMemo(() => [...new Set(projects.map((p) => p.folder).filter((f): f is string => !!f))].sort((a, b) => a.localeCompare(b)), [projects]);
+  const folders = useMemo(() => [...new Set(projects.map((p) => p.folder).filter((f): f is string => !!f))].sort((a, b) => (a === ARCHIVE ? 1 : b === ARCHIVE ? -1 : a.localeCompare(b))), [projects]);
+  const setFolder = (p: P, folder: string | null) =>
+    api(`projects/${p.id}/settings`, { method: "POST", body: { folder } }).then(() => onChanged(), () => {});
   const toggle = (f: string) => {
     const next = collapsed.includes(f) ? collapsed.filter((x) => x !== f) : [...collapsed, f];
     setCollapsed(next);
@@ -34,8 +38,13 @@ export function ProjectList({ projects, currentId, onSelect, onChanged }: {
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", esc);
+    };
   }, [menu]);
 
   const item = (p: P) => (
@@ -51,6 +60,9 @@ export function ProjectList({ projects, currentId, onSelect, onChanged }: {
         onClick={(e) => { e.stopPropagation(); setMenu(menu === p.id ? null : p.id); }}>⋯</button>
       {menu === p.id && (
         <div className="item-menu" role="menu" onClick={(e) => e.stopPropagation()}>
+          {p.folder === ARCHIVE
+            ? <button role="menuitem" onClick={() => { setMenu(null); setFolder(p, null); }}>Unarchive (move back to Projects)</button>
+            : <button role="menuitem" onClick={() => { setMenu(null); setFolder(p, ARCHIVE); }}>Archive</button>}
           <button role="menuitem" onClick={() => { setMenu(null); setMoving(p); }}>Move to folder…</button>
           <button role="menuitem" className="danger-text" onClick={() => { setMenu(null); setRemoving(p); }}>Remove from Dena…</button>
         </div>
@@ -69,7 +81,7 @@ export function ProjectList({ projects, currentId, onSelect, onChanged }: {
         return (
           <div key={f} className="side-folder">
             <button className="side-folder-head" onClick={() => toggle(f)} aria-expanded={!shut}>
-              <span aria-hidden>{shut ? "▸" : "▾"}</span> {f} <span className="faint">{inside.length}</span>
+              <span aria-hidden>{shut ? "▸" : "▾"}</span> {f} <span className="faint">{inside.length}</span>{f === ARCHIVE && <span className="faint small"> · use ⋯ to unarchive</span>}
             </button>
             {!shut && inside.map(item)}
           </div>
@@ -81,7 +93,17 @@ export function ProjectList({ projects, currentId, onSelect, onChanged }: {
   );
 }
 
+/** Closes a dialog on Escape unless it is busy. */
+function useEscape(onClose: () => void, busy = false) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose, busy]);
+}
+
 function MoveDialog({ project, folders, onClose, onDone }: { project: P; folders: string[]; onClose: () => void; onDone: () => void }) {
+  useEscape(onClose);
   const [choice, setChoice] = useState(project.folder ?? "");
   const [fresh, setFresh] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -124,6 +146,7 @@ function MoveDialog({ project, folders, onClose, onDone }: { project: P; folders
 function RemoveDialog({ project, onClose, onDone }: { project: P; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  useEscape(onClose, busy);
   const events = project.stats?.byType.reduce((n, t) => n + t.n, 0) ?? null;
   const remove = async () => {
     setBusy(true);
@@ -143,7 +166,7 @@ function RemoveDialog({ project, onClose, onDone }: { project: P; onClose: () =>
         <p>This deletes what Dena recorded and wrote for it{events != null ? <> ({events.toLocaleString()} recorded events</> : " (its recorded events"}, its explained steps, wiki and
           code pages, and your notes and edits). <b>This can't be undone.</b></p>
         <p className="muted">Your folder <code>{project.rootPath}</code> and its files are not touched.</p>
-        <p className="faint small">To bring it back later, use + Add project. Its past is read again from Claude Code and git, but conversations older than Claude Code keeps are gone,
+        <p className="faint small">To bring it back later, use + Add project (the folder is kept under “Hidden folders” in the sidebar). Its past is read again from Claude Code and git, but conversations older than Claude Code keeps are gone,
           and the explanations would need writing again.</p>
         {err && <div className="error">{err}</div>}
         <div className="row modal-actions">

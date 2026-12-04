@@ -146,11 +146,17 @@ export async function startServer(store: Store, opts: ServerOptions = {}): Promi
     }
   };
   /** Folders used with Claude Code that no project covers and you have not dismissed, newest first. */
+  const covered = (dir: string, roots: string[]) => roots.some((r) => dir === r || dir.startsWith(`${r}/`) || r.startsWith(`${dir}/`));
   const suggestions = () => {
     const roots = store.listProjects().map((x) => x.rootPath);
     const no = new Set(dismissed());
     return foldersUsedWithClaude(opts.recorder?.claudeHome).filter((f) => isWorkFolder(f.path) && !no.has(f.path)
-      && !roots.some((r) => f.path === r || f.path.startsWith(`${r}/`) || r.startsWith(`${f.path}/`)) && fs.existsSync(f.path)).slice(0, 6);
+      && !covered(f.path, roots) && fs.existsSync(f.path)).slice(0, 6);
+  };
+  /** Folders you hid ("Not now") or removed from Dena that still exist and are not projects: what "Show again" lists. */
+  const hiddenFolders = () => {
+    const roots = store.listProjects().map((x) => x.rootPath);
+    return dismissed().filter((d) => typeof d === "string" && d && !covered(d, roots) && fs.existsSync(d)).map((d) => ({ path: d }));
   };
   const count = (projectId: string, what: string, where: string) =>
     (store.db.prepare(`SELECT ${what} n FROM event WHERE project_id = ? AND ${where}`).get(projectId) as { n: number }).n;
@@ -227,8 +233,16 @@ export async function startServer(store: Store, opts: ServerOptions = {}): Promi
     if (parts[0] === "discover" && parts.length === 1 && method === "GET") return { folders: suggestions() };
     if (parts[0] === "discover" && parts[1] === "dismiss" && method === "POST") {
       const dir = String(body?.path ?? "");
+      if (!dir) throw new HttpError(400, "Which folder?");
       fs.writeFileSync(dismissedFile, JSON.stringify([...new Set([...dismissed(), dir])], null, 2));
-      return { folders: suggestions() };
+      return { folders: suggestions(), hidden: hiddenFolders() };
+    }
+    // The folders hidden so far, and putting one back into "Worked in recently".
+    if (parts[0] === "discover" && parts[1] === "hidden" && method === "GET") return { hidden: hiddenFolders() };
+    if (parts[0] === "discover" && parts[1] === "restore" && method === "POST") {
+      const dir = String(body?.path ?? "");
+      fs.writeFileSync(dismissedFile, JSON.stringify(dismissed().filter((d) => d !== dir), null, 2));
+      return { folders: suggestions(), hidden: hiddenFolders() };
     }
 
     // Browse folders inside your home folder, to pick one to add. Names only; nothing is read inside them.

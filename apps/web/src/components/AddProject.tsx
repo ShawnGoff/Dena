@@ -21,11 +21,15 @@ const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? "";
 export function ProjectAdder({ onAdded }: { onAdded: (p: Project) => void }) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [open, setOpen] = useState<string | null>(null); // the path being added ("" = typed by hand)
-  const load = useCallback(() => api<{ folders: Folder[] }>("discover").then((r) => setFolders(r.folders), () => {}), []);
+  const [hidden, setHidden] = useState<{ path: string }[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
+  const load = useCallback(() => Promise.all([api<{ folders: Folder[] }>("discover"), api<{ hidden: { path: string }[] }>("discover/hidden")])
+    .then(([r, h]) => { setFolders(r.folders); setHidden(h.hidden); }, () => {}), []);
   useEffect(() => {
     load();
   }, [load]);
-  const dismiss = (path: string) => api<{ folders: Folder[] }>("discover/dismiss", { method: "POST", body: { path } }).then((r) => setFolders(r.folders), () => {});
+  const change = (action: "dismiss" | "restore", path: string) =>
+    api<{ folders: Folder[]; hidden: { path: string }[] }>(`discover/${action}`, { method: "POST", body: { path } }).then((r) => { setFolders(r.folders); setHidden(r.hidden); }, () => {});
   return (
     <>
       <button className="side-item add-project" onClick={() => setOpen("")}>+ Add project</button>
@@ -37,7 +41,23 @@ export function ProjectAdder({ onAdded }: { onAdded: (p: Project) => void }) {
               <span className="suggest-name" title={f.path}>{folderName(f.path)}<small>{f.sessions} {f.sessions === 1 ? "session" : "sessions"} · {when(f.lastUsed).replace(/,.*$/, "")}</small></span>
               <span className="suggest-actions">
                 <button className="linkish small" onClick={() => setOpen(f.path)}>Add</button>
-                <button className="linkish small faint" onClick={() => dismiss(f.path)} title="Don't suggest this folder again">Not now</button>
+                <button className="linkish small faint" onClick={() => change("dismiss", f.path)} title="Hide this suggestion. You can bring it back under “Hidden folders”.">Hide</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {hidden.length > 0 && (
+        <div className="suggest">
+          <button className="linkish small faint" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
+            {showHidden ? "▾" : "▸"} Hidden folders ({hidden.length})
+          </button>
+          {showHidden && hidden.map((f) => (
+            <div key={f.path} className="suggest-row">
+              <span className="suggest-name" title={f.path}>{folderName(f.path)}<small>{shortPath(f.path)}</small></span>
+              <span className="suggest-actions">
+                <button className="linkish small" onClick={() => setOpen(f.path)}>Add</button>
+                <button className="linkish small faint" onClick={() => change("restore", f.path)} title="Suggest this folder again under “Worked in recently”">Show again</button>
               </span>
             </div>
           ))}

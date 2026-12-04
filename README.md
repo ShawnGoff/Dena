@@ -13,6 +13,18 @@ Dena labels it so you can check, and never invents history it did not capture.
 > **Status:** early, local-first, single-user. Tested on macOS with Node 22. It runs entirely on
 > your computer; nothing is uploaded anywhere except the text Dena sends to Claude when it writes.
 
+**Cost and privacy at a glance**
+
+- **No new bill.** Dena writes through your own Claude Code, signed in to your Claude account, so it
+  uses your existing plan. It never switches to API credits unless you choose that in settings.
+- **Small, predictable usage.** Nothing is written until you ask, and every run shows an estimate
+  first. On Haiku, a step is about 5–10k tokens. You can set a cap, and Dena stops before going over.
+- **Your code stays on your computer.** Dena stores everything locally in `~/.dena`. When it
+  writes, it sends Claude only that step's redacted evidence, with secrets removed and tools turned
+  off. `.env` files, private keys and credential files are never read.
+
+Details: [Usage and cost](#usage-and-cost) · [Privacy and safety](#privacy-and-safety)
+
 ## What you get
 
 - **Guide**: one step per piece of work, written as instructions you can follow: what you'll
@@ -234,3 +246,5 @@ it to others as a service) requires a separate license from the author.
 
 **Using Dena at your company?** Commercial licenses are available. Email
 [denalicense@gmail.com](mailto:denalicense@gmail.com).
+
+Contributions are welcome under the terms in [CONTRIBUTING.md](CONTRIBUTING.md).

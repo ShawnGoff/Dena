@@ -231,3 +231,6 @@ The code is an npm workspace: `packages/core` (event store), `packages/adapters`
 Dena is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may read, run,
 modify and share it for noncommercial purposes. Commercial use (including selling it or offering
 it to others as a service) requires a separate license from the author.
+
+**Using Dena at your company?** Commercial licenses are available. Email
+[denalicense@gmail.com](mailto:denalicense@gmail.com).

@@ -415,6 +415,12 @@ describe("adding projects", () => {
       const found = (await call("/api/discover")).json.folders.map((f: any) => f.path).sort();
       expect(found).toEqual([work, other].sort());
       expect((await call("/api/discover/dismiss", "POST", { path: other })).json.folders.map((f: any) => f.path)).toEqual([work]);
+      expect((await call("/api/discover/hidden")).json.hidden.map((f: any) => f.path)).toEqual([other]);
+      const back = await call("/api/discover/restore", "POST", { path: other });
+      expect(back.json.folders.map((f: any) => f.path).sort()).toEqual([work, other].sort());
+      expect(back.json.hidden).toEqual([]);
+      await call("/api/discover/dismiss", "POST", { path: other });
+      expect((await call("/api/discover/dismiss", "POST", { path: "" })).status).toBe(400);
       expect((await call("/api/projects", "POST", { path: "/private/tmp" })).status).toBe(400);
       expect((await call("/api/projects", "POST", { path: path.join(work, "missing") })).status).toBe(400);
       const added = await call("/api/projects", "POST", { path: work.replace(os.homedir(), "~"), name: "Work" });

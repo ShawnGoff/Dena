@@ -7,7 +7,7 @@ import { pluginInstalled, requiredDone, setupSteps } from "./setup.ts";
 import { createVoiceManager, VoiceError, type VoiceBackend } from "./voice.ts";
 import { denaRoot, correlate, authorSummary, displaySummary, effectiveTest, likelyAuthors, type LikelyAuthor, type StoredEvent, type Store } from "@dena/core";
 import { foldersUsedWithClaude, git, hookInstall, importChangedTranscripts, importGitIfChanged, isWorkFolder, lastHeartbeat, liveRecorder, pausedWindows, Recorder, type RecorderOptions } from "@dena/adapters";
-import { explainMany, stepCoverage, exportGuideHtml, tutorialPlan, writeTutorial, episodeChapters, howBuiltPage, howBuiltStep, adoptUpdate, planUpdate, updateSection, updateStep, explainFolder, folderPlan, inFolder, codeOverview, codePage, explainFile, renderCodeMarkdown, buildActivityLog, DEFAULT_KINDS, renderActivityMarkdown, type ActivityKind, packetMatches, standingLimitations, cancelQueued, enqueue, findOutdated, listJobs, processDueJobs, recoverJobs,
+import { explainMany, stepCoverage, exportGuideHtml, tutorialPlan, writeTutorial, episodeChapters, howBuiltPage, howBuiltStep, adoptUpdate, planUpdate, updateSection, updateStep, explainFolder, folderPlan, inFolder, codeOverview, codePage, dependenciesPage, explainFile, renderCodeMarkdown, buildActivityLog, DEFAULT_KINDS, renderActivityMarkdown, type ActivityKind, packetMatches, standingLimitations, cancelQueued, enqueue, findOutdated, listJobs, processDueJobs, recoverJobs,
   ensureDocRevision, exportGuideMarkdown, activeRevision, addNote, adoptProposed, buildPacket, declineProposed, dismissNote, notesFor, proposedRevision, recordGenerated, restoreRevision, revisions,
   RevisionConflict, saveUserEdit, Step, StoppedError, WikiSection, type DocType,
   estimateSectionTokens, buildBrief, ClaudeCodeProvider, claudeAuthStatus, findClaudeBinary, ensureMemory, generateSection, loadMemory, sectionKeys, storedSection, type SectionKey, episodeEvents, estimate, explainEpisode, loadEpisodes, rebuildEpisodes, storedExplanations, type Provider } from "@dena/engine";
@@ -471,6 +471,7 @@ export async function startServer(store: Store, opts: ServerOptions = {}): Promi
     if (sub[0] === "code") {
       const settings = store.projectSettings(p.id);
       if (sub.length === 1 && method === "GET") return { files: codeOverview(store, p.id), settings: { model: settings.model ?? null } };
+      if (sub[1] === "dependencies" && method === "GET") return dependenciesPage(store, p.id); // read from import lines, no AI
       if (sub[1] === "folder" || sub[1] === "explain-folder" || (sub[1] === "stop" && body?.folder)) {
         const dir = String((method === "GET" ? url.searchParams.get("dir") : body?.dir ?? body?.folder) ?? "");
         if (!dir || !codeOverview(store, p.id).some((f) => inFolder(f.path, dir))) throw new HttpError(404, "No such folder");

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { DEFAULT_EXCLUDED_DIRS, isSensitivePath, likelyAuthors, redactText, sha256, toPosix, type StoredEvent, type Store } from "@dena/core";
 import { addTokens, StoppedError, type Provider, type TokenUsage } from "./provider.ts";
 import { estimateTokens, type TokenEstimate } from "./tokens.ts";
+import { dependencyGraph, fileDependents } from "./dependencies.ts";
 
 /**
  * Code explainers: a page per source file, explained one symbol (function, class, method, type)
@@ -83,27 +84,30 @@ export type FileDoc = z.infer<typeof FileDoc>;
 const globToRe = (glob: string) =>
   new RegExp(`^${glob.split("**").map((p) => p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join(".*")}$`);
 
+/** Every file in the project: tracked or untracked-but-not-ignored by git when it is a repository, else a walk minus default excluded folders. */
+export function projectPaths(root: string): string[] {
+  const g = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (g.status === 0) return g.stdout.split("\0").filter(Boolean);
+  const rels: string[] = [];
+  const walk = (dir: string, rel: string) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (DEFAULT_EXCLUDED_DIRS.includes(d.name)) continue;
+      const r = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isDirectory()) walk(path.join(dir, d.name), r);
+      else if (d.isFile()) rels.push(r);
+    }
+  };
+  if (fs.existsSync(root)) walk(root, "");
+  return rels;
+}
+
 /** Source files Dena can explain: tracked by git when the project is a repository, minus excluded and sensitive paths. */
 export function listCodeFiles(store: Store, projectId: string): CodeFile[] {
   const project = store.getProject(projectId);
   if (!project) throw new Error("No such project");
   const root = project.rootPath;
   const excluded = store.projectSettings(projectId).exclude.map((g) => globToRe(g.endsWith("/") ? `${g}**` : g));
-  let rels: string[];
-  const g = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (g.status === 0) rels = g.stdout.split("\0").filter(Boolean);
-  else {
-    rels = [];
-    const walk = (dir: string, rel: string) => {
-      for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (DEFAULT_EXCLUDED_DIRS.includes(d.name)) continue;
-        const r = rel ? `${rel}/${d.name}` : d.name;
-        if (d.isDirectory()) walk(path.join(dir, d.name), r);
-        else if (d.isFile()) rels.push(r);
-      }
-    };
-    if (fs.existsSync(root)) walk(root, "");
-  }
+  const rels = projectPaths(root);
   const out: CodeFile[] = [];
   for (const rel of rels) {
     const ext = path.extname(rel).toLowerCase();
@@ -469,7 +473,7 @@ function splitParts(text: string): CodeSymbol[] {
 
 // ---- imports ----
 
-function importSpecs(file: string, text: string): string[] {
+export function importSpecs(file: string, text: string): string[] {
   const out: string[] = [];
   const re = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)|(?:^|\n)\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/g;
   const py = file.endsWith(".py");
@@ -480,42 +484,20 @@ function importSpecs(file: string, text: string): string[] {
   return [...new Set(out)];
 }
 
-/** Resolves a relative import to a listed file. Package imports stay as names. */
-function resolveImport(from: string, spec: string, files: Set<string>): string | null {
-  if (!spec.startsWith(".")) return null;
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
-  const stem = base.replace(/\.(js|mjs|cjs|jsx)$/, "");
-  for (const c of [base, `${stem}.ts`, `${stem}.tsx`, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.jsx`, `${base}.mjs`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`])
-    if (files.has(c)) return c;
-  return null;
+export interface FileLinks {
+  imports: { local: string[]; packages: string[] };
+  importedBy: string[];
+  /** Files that reach this one through the files importing it: a change here can affect them too. */
+  alsoAffects: string[];
 }
 
-export interface FileLinks { imports: { local: string[]; packages: string[] }; importedBy: string[] }
-
-export function fileLinks(store: Store, projectId: string, file: string, text: string): FileLinks {
-  const root = store.getProject(projectId)!.rootPath;
-  const list = listCodeFiles(store, projectId);
-  const names = new Set(list.map((f) => f.path));
-  const local: string[] = [], packages: string[] = [];
-  for (const spec of importSpecs(file, text)) {
-    const r = resolveImport(file, spec, names);
-    if (r) local.push(r);
-    else if (!spec.startsWith(".")) packages.push(spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0]!);
-  }
-  const stem = path.basename(file).replace(/\.[^.]+$/, "");
-  const importedBy: string[] = [];
-  for (const f of list) {
-    if (f.path === file) continue;
-    let t: string;
-    try {
-      t = fs.readFileSync(path.join(root, f.path), "utf8");
-    } catch {
-      continue;
-    }
-    if (!t.includes(stem)) continue; // cheap filter before parsing imports
-    if (importSpecs(f.path, t).some((s) => resolveImport(f.path, s, names) === file)) importedBy.push(f.path);
-  }
-  return { imports: { local: [...new Set(local)], packages: [...new Set(packages)] }, importedBy };
+/** A file's place in the import map (see dependencies.ts): aliases and workspace packages included. */
+export function fileLinks(store: Store, projectId: string, file: string, _text?: string): FileLinks {
+  const g = dependencyGraph(store, projectId);
+  const local = [...new Set(g.edges.filter((e) => e.from === file).map((e) => e.to))];
+  const packages = [...new Set(g.packages.filter((p) => p.from === file).map((p) => p.name))];
+  const { direct, indirect } = fileDependents(g, file);
+  return { imports: { local, packages }, importedBy: direct, alsoAffects: indirect };
 }
 
 // ---- stored explanations ----

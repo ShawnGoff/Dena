@@ -7,6 +7,7 @@ import { BusyBar, ModelChoice } from "../components/BusyBar";
 import { ModelSettings, useSettingsChanged } from "../components/ModelSettings";
 import { BudgetChoice } from "../components/BudgetChoice";
 import { tokenLine, tokenRange, when } from "../format";
+import { Dependencies } from "./Dependencies";
 
 interface FileSummary { path: string; language: string; bytes: number; symbols: number; current: number; changed: number; new: number; fileDoc: "current" | "outdated" | "none" }
 interface Concept { concept: string; explanation: string }
@@ -22,7 +23,7 @@ interface Page {
   lines: number;
   symbols: Sym[];
   fileDoc: { doc: { purpose: string; fitsIn: string[]; learn: Concept[]; readingOrder: string[] }; current: boolean; model: string | null; createdAt: string } | null;
-  links: { imports: { local: string[]; packages: string[] }; importedBy: string[] };
+  links: { imports: { local: string[]; packages: string[] }; importedBy: string[]; alsoAffects: string[] };
   history: { created: { at: string; who: string } | null; aiEdits: number; sessions: number; commits: number; entries: HistoryEntry[] };
   pending: { symbols: number; fileDoc: boolean; chars: number; calls: number; estimate: { low: number; high: number; calibrated: boolean; basis: string } | null };
   usage: { calls: number; tokens: { prompt: number; output: number; cacheRead: number } };
@@ -38,7 +39,9 @@ const symId = (key: string) => `sym-${key.replace(/[^\w-]/g, "_")}`;
  * Code explainers: a page per source file, explained function by function. Only new and changed
  * functions are sent to the model again; "How the AI built this" is counted from captured events.
  */
-export function Code({ projectId, file, onFile, onEvent }: { projectId: string; file: string | null; onFile: (path: string) => void; onEvent: (id: number) => void }) {
+export function Code({ projectId, file, page, onFile, onPage, onEvent }: {
+  projectId: string; file: string | null; page?: string | null; onFile: (path: string) => void; onPage?: (page: string | null) => void; onEvent: (id: number) => void;
+}) {
   const [files, setFiles] = useState<FileSummary[] | null>(null);
   const [filter, setFilter] = useState("");
   const load = useCallback(() => api<{ files: FileSummary[] }>(`projects/${projectId}/code`).then((r) => setFiles(r.files), () => setFiles([])), [projectId]);
@@ -60,12 +63,17 @@ export function Code({ projectId, file, onFile, onEvent }: { projectId: string; 
   const explained = files.filter((f) => f.current > 0 || f.fileDoc !== "none").length;
   const outdated = files.filter((f) => f.changed > 0 || f.fileDoc === "outdated").length;
   const current = file && files.some((f) => f.path === file) ? file : null;
+  const showDeps = page === "dependencies" && !current;
 
   return (
     <div className="guide">
       {folder && <FolderDialog projectId={projectId} dir={folder} onClose={() => setFolder(null)} onDone={load} />}
       <nav className="toc" aria-label="Source files">
         <ModelSettings projectId={projectId} />
+        <button className={`toc-item ${showDeps ? "active" : ""}`} onClick={() => onPage?.("dependencies")} style={{ gridTemplateColumns: "1fr" }}
+          title="How files, folders and packages connect. Read from imports, no AI.">
+          <span className="toc-title">Dependencies</span>
+        </button>
         <div className="side-label">Files</div>
         <p className="faint small" style={{ margin: "0 8px 8px" }}>{explained} of {files.length} explained{outdated ? ` · ${outdated} changed since` : ""}</p>
         <input className="code-filter" placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter files" />
@@ -90,11 +98,13 @@ export function Code({ projectId, file, onFile, onEvent }: { projectId: string; 
         {!groups.length && <p className="faint small" style={{ padding: "0 8px" }}>No matching files.</p>}
       </nav>
       <div className="guide-main">
-        {current ? <FilePage key={current} projectId={projectId} file={current} onFile={onFile} onEvent={onEvent} onChanged={load} known={new Set(files.map((f) => f.path))} />
+        {showDeps ? <Dependencies projectId={projectId} onFile={onFile} />
+          : current ? <FilePage key={current} projectId={projectId} file={current} onFile={onFile} onEvent={onEvent} onChanged={load} known={new Set(files.map((f) => f.path))} />
           : (
             <div className="page" style={{ maxWidth: 760 }}>
               <h2 className="step-title">Code explainers</h2>
-              <p className="muted">Pick a file to read what each function does, how it works, and what you can learn from it, plus how the AI built it.</p>
+              <p className="muted">Pick a file to read what each function does, how it works, and what you can learn from it, plus how the AI built it.
+                Or open <button className="linkish" onClick={() => onPage?.("dependencies")}>Dependencies</button> to see how files, folders and packages connect (read from the imports, no AI).</p>
               <ul className="plain muted">
                 <li>Each function, class and method is explained on its own. When code changes, only the changed functions are explained again; the rest keep their explanations.</li>
                 <li>Explanations are an AI's reading of the code and can be wrong. The code is shown next to them so you can check.</li>
@@ -156,6 +166,24 @@ function FilePage({ projectId, file, onFile, onEvent, onChanged, known }: { proj
   const anyDoc = p.symbols.some((s) => s.doc) || p.fileDoc;
   const fileLink = (f: string) => (known.has(f) ? <button key={f} className="chip" onClick={() => onFile(f)}>{f}</button> : <code key={f}>{f}</code>);
 
+  // Read from the import map, not written by AI: shown whether or not the file is explained.
+  const links = (
+    <div className="code-links">
+      {p.links.importedBy.length > 0 && <div><span className="faint small">Used by</span> {p.links.importedBy.map(fileLink)}</div>}
+      {p.links.alsoAffects.length > 0 && (
+        <details className="deps-inline">
+          <summary className="small" title="These files import a file that imports this one, directly or further along. Read from imports, not from running the code.">
+            A change here can also reach {p.links.alsoAffects.length} more {p.links.alsoAffects.length === 1 ? "file" : "files"} through those
+          </summary>
+          <div>{p.links.alsoAffects.map(fileLink)}</div>
+        </details>
+      )}
+      {p.links.importedBy.length === 0 && <div className="faint small">No other file imports this one. It may be where the app starts, a script, or loaded another way.</div>}
+      {p.links.imports.local.length > 0 && <div><span className="faint small">Uses</span> {p.links.imports.local.map(fileLink)}</div>}
+      {p.links.imports.packages.length > 0 && <div><span className="faint small">Packages</span> {p.links.imports.packages.map((x) => <code key={x}>{x}</code>)}</div>}
+    </div>
+  );
+
   return (
     <div className="page" style={{ maxWidth: 900 }}>
       {busy && <BusyBar what={`Explaining ${p.pending.symbols} ${p.pending.symbols === 1 ? "symbol" : "symbols"}${p.pending.fileDoc ? " and the file page" : ""}`} onStop={stop} stopping={stopping} />}
@@ -184,6 +212,14 @@ function FilePage({ projectId, file, onFile, onEvent, onChanged, known }: { proj
           "How the AI built this" is counted from captured events, not written by AI.</div>
       )}
 
+      {!p.fileDoc && (
+        <section className="step-section">
+          <h3>How it connects</h3>
+          {links}
+          <p className="faint small">Read from the import lines, without AI.</p>
+        </section>
+      )}
+
       {p.fileDoc && (
         <>
           {!p.fileDoc.current && <div className="notice" style={{ marginBottom: 12 }}>This overview was written for an earlier version of the file.</div>}
@@ -191,11 +227,7 @@ function FilePage({ projectId, file, onFile, onEvent, onChanged, known }: { proj
           <section className="step-section" data-narr="fits">
             <h3>How it fits in</h3>
             <ul className="plain">{p.fileDoc.doc.fitsIn.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            <div className="code-links">
-              {p.links.importedBy.length > 0 && <div><span className="faint small">Used by</span> {p.links.importedBy.map(fileLink)}</div>}
-              {p.links.imports.local.length > 0 && <div><span className="faint small">Uses</span> {p.links.imports.local.map(fileLink)}</div>}
-              {p.links.imports.packages.length > 0 && <div><span className="faint small">Packages</span> {p.links.imports.packages.map((x) => <code key={x}>{x}</code>)}</div>}
-            </div>
+            {links}
           </section>
           {p.fileDoc.doc.learn.length > 0 && (
             <section className="step-section" data-narr="learn">

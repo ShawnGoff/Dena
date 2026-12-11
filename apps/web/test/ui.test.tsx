@@ -9,6 +9,8 @@ import { startServer, type RunningServer } from "../../../packages/server/src/se
 import type { GenerateResult, Provider } from "@dena/engine";
 import { Guide } from "../src/views/Guide";
 import { Recording } from "../src/App";
+import { Dependencies } from "../src/views/Dependencies";
+import { Code } from "../src/views/Code";
 import type { Project } from "../src/api";
 
 /**
@@ -111,5 +113,52 @@ describe("pausing", () => {
     expect(store.getProject(live)!.recordingState).toBe("paused");
     expect(store.getCursor(live, "dena", "paused_at")! >= before).toBe(true);
     await post("recording", { action: "stop" }, live);
+  });
+});
+
+describe("the Dependencies page", () => {
+  it("shows routes, environment variables and packages read from the code, and opens files in the Code tab", async () => {
+    const dir = path.join(root, "deps");
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    put("package.json", JSON.stringify({ dependencies: { express: "4" }, scripts: { dev: "tsx src/main.ts" } }));
+    put("src/main.ts", `import express from "express";\nimport tags from "./tag.controller";\nexpress().use(tags).listen(process.env.PORT);\n`);
+    put("src/tag.controller.ts", `import { Router } from "express";\nimport auth from "./auth";\nconst router = Router();\nrouter.get("/tags", auth.required, async (req, res) => res.json([]));\nexport default router;\n`);
+    put("src/auth.ts", "export default { required: () => {} };\n");
+    const deps = store.createProject("deps", dir).id;
+    const opened: string[] = [];
+    render(<Dependencies projectId={deps} onFile={(f) => opened.push(f)} />);
+    await screen.findByRole("heading", { name: "Routes" });
+    expect(screen.getByText("/tags")).toBeTruthy();
+    expect(screen.getByText("auth.required")).toBeTruthy();
+    expect(screen.getByText("PORT")).toBeTruthy();
+    expect(screen.getByText("What this page can and cannot show")).toBeTruthy();
+    const start = screen.getByRole("heading", { name: "Start here" }).closest("section")!;
+    expect(start.textContent).toContain("1 need a login");
+    expect(within(start).getByText("npm run dev")).toBeTruthy();
+    expect(start.textContent).toContain("there is no example file such as .env.example");
+    fireEvent.click(screen.getByRole("button", { name: "main.ts:3" }));
+    expect(opened).toEqual(["src/main.ts"]);
+  });
+
+  it("shows on an unexplained file page what uses the file, directly and through others", async () => {
+    const dir = path.join(root, "links");
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    put("src/main.ts", `import { a } from "./a";\na();\n`);
+    put("src/a.ts", `import { b } from "./b";\nexport const a = () => b();\n`);
+    put("src/b.ts", "export const b = () => 1;\n");
+    const id = store.createProject("links", dir).id;
+    const opened: string[] = [];
+    render(<Code projectId={id} file="src/b.ts" page={null} onFile={(f) => opened.push(f)} onPage={() => {}} onEvent={() => {}} />);
+    await screen.findByRole("heading", { name: "How it connects" });
+    expect(screen.getByRole("button", { name: "src/a.ts" })).toBeTruthy();
+    expect(screen.getByText(/A change here can also reach 1 more file/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "src/main.ts" }));
+    expect(opened).toEqual(["src/main.ts"]);
   });
 });

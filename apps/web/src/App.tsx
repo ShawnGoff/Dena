@@ -84,7 +84,7 @@ export function App() {
             <Recording project={project} onChange={() => { loadProjects(); setRefresh((n) => n + 1); }} />
             <div className="tabs" role="tablist">
               {(["overview", "wiki", "code", "activity", "guide", "memory", "timeline", "search"] as View[]).map((v) => (
-                <button key={v} role="tab" aria-selected={route.v === v} className={`tab ${route.v === v ? "active" : ""}`} onClick={() => go({ v })}>
+                <button key={v} role="tab" aria-selected={route.v === v} className={`tab ${route.v === v ? "active" : ""}`} onClick={() => go({ v, ...(route.page === "dependencies" ? { page: null } : {}) })}>
                   {v[0]!.toUpperCase() + v.slice(1)}
                 </button>
               ))}
@@ -97,7 +97,7 @@ export function App() {
               {route.v === "guide" && <Guide projectId={project.id} openEpisode={route.ep} onEpisode={(ep) => go({ ep, ev: null })} onEvent={onEvent} />}
               {route.v === "wiki" && <Wiki projectId={project.id} page={route.page} onPage={(page) => go({ page, ev: null })} onEvent={onEvent}
                 onEpisode={(ep) => go({ v: "guide", ep, ev: null })} onFile={(file) => go({ v: "code", file, ev: null })} onMemory={() => go({ v: "memory", ev: null })} onWalkthrough={() => go({ v: "guide", ev: null })} />}
-              {route.v === "code" && <Code projectId={project.id} file={route.file} onFile={(file) => go({ file, ev: null })} onEvent={onEvent} />}
+              {route.v === "code" && <Code projectId={project.id} file={route.file} page={route.page} onFile={(file) => go({ file, page: null, ev: null })} onPage={(page) => go({ page, file: null, ev: null })} onEvent={onEvent} />}
               {route.v === "activity" && <Activity projectId={project.id} onEvent={onEvent} />}
               {route.v === "memory" && <Memory projectId={project.id} onEvent={onEvent} onEpisode={(ep) => go({ v: "guide", ep, ev: null })} />}
               {route.v === "search" && <Search projectId={project.id} selectedEvent={route.ev} onEvent={onEvent} />}

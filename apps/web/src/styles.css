@@ -446,3 +446,29 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .avatar { position: fixed; right: 16px; bottom: 16px; width: 240px; height: 294px; z-index: 6; pointer-events: none; background: var(--bg-raised); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
 /* The word being read: painted by the browser over the page's own text, which is never changed. */
 ::highlight(dena-word) { background-color: transparent; color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: #7aa2f7; text-underline-offset: 3px; }
+
+/* Dependencies page (Code tab) */
+.deps-limits { margin: 4px 0 16px; }
+.deps-limits summary { cursor: pointer; color: var(--text-dim); font-size: 13px; }
+.deps-limits ul { margin-top: 8px; display: grid; gap: 4px; }
+.deps-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.deps-chain { display: flex; flex-wrap: wrap; gap: 2px; align-items: baseline; }
+.deps-routes { margin: 8px 0 4px; display: grid; gap: 3px; }
+.deps-routes li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.deps-method { font-size: 11px; font-weight: 600; min-width: 52px; color: var(--accent); }
+.deps-folder { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.deps-folder > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.deps-sum { margin-left: auto; display: inline-flex; gap: 10px; color: var(--text-dim); }
+.deps-dir { color: var(--text-dim); margin-right: 8px; }
+.deps-links { margin: 8px 0 4px; display: grid; gap: 3px; }
+.deps-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 3px 0; }
+.deps-inline > summary { cursor: pointer; color: var(--text-faint); }
+.deps-inline[open] { flex-basis: 100%; }
+.deps-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.deps-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.deps-table td:first-child { white-space: nowrap; }
+.deps .nowrap { white-space: nowrap; }
+.deps-start { border: 1px solid var(--line, #3333); border-radius: 8px; padding: 10px 14px; }
+.deps-start h3 { margin-top: 0; }
+.deps-start-row { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: baseline; margin: 6px 0; }
+.deps-start-row ul { margin: 0; }

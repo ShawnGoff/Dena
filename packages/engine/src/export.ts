@@ -7,6 +7,7 @@ import { sectionKeys, sourceLabel, type WikiSource } from "./wiki.ts";
 import { isStandingLimitationText, standingLimitations } from "./packet.ts";
 import { howBuiltPage, howBuiltStep, type HowBuilt } from "./howbuilt.ts";
 import { codeOverview, codePage, type CodePage } from "./code.ts";
+import { dependenciesPage, renderDependenciesMarkdown } from "./dependencies.ts";
 
 /** "How the AI built this" as one line of counts, read from captured events. */
 export function howBuiltLine(h: HowBuilt): string {
@@ -38,7 +39,7 @@ function claimLine(c: Claim, refLabel: (ref: string) => string): string {
 
 export interface ExportResult {
   markdown: string;
-  counts: { wikiPages: number; steps: number; stepsTotal: number; codeFiles: number };
+  counts: { wikiPages: number; steps: number; stepsTotal: number; codeFiles: number; dependencyFiles: number };
 }
 
 export function exportGuideMarkdown(store: Store, projectId: string, opts: { generatedAt?: string } = {}): ExportResult {
@@ -139,6 +140,16 @@ export function exportGuideMarkdown(store: Store, projectId: string, opts: { gen
     for (const page of code) out.push(...codeSection(page));
   }
 
+  // Dependencies: read from the code's import lines today, no AI. Left out when no file's imports could be read.
+  let deps: ReturnType<typeof dependenciesPage> | null = null;
+  try {
+    deps = dependenciesPage(store, projectId);
+  } catch { /* the project folder is gone or unreadable */ }
+  if (deps && deps.readFiles > 0) {
+    h2("Dependencies");
+    out.push(...renderDependenciesMarkdown(deps));
+  }
+
   // Facts-built sections.
   const problems = of("problem").sort((a, b) => b.sortKey - a.sortKey);
   if (problems.length) {
@@ -178,7 +189,7 @@ export function exportGuideMarkdown(store: Store, projectId: string, opts: { gen
     "", "## Contents", "", ...toc,
   ];
   if (!pages.length && !steps.length && !code.length) head.push("", "*Nothing has been written yet. Open the Wiki or the Guide in Dena to write pages; the sections below are built from captured facts.*");
-  return { markdown: [...head, ...out, ""].join("\n"), counts: { wikiPages: pages.length, steps: steps.length, stepsTotal: episodes.length, codeFiles: code.length } };
+  return { markdown: [...head, ...out, ""].join("\n"), counts: { wikiPages: pages.length, steps: steps.length, stepsTotal: episodes.length, codeFiles: code.length, dependencyFiles: deps?.readFiles ?? 0 } };
 }
 
 /** One file's explainer, nested under the guide's Code heading. Parts not explained yet are counted, not listed. */
